@@ -1,0 +1,44 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>شات</title><style>
+body{margin:0;font-family:system-ui;background:#ece5dd;height:100vh;display:flex;flex-direction:column}
+#login,#app{display:none;flex:1;flex-direction:column}header{background:#075e54;color:#fff;padding:10px;display:flex;gap:8px;align-items:center}
+#msgs{flex:1;overflow:auto;padding:8px}.m{background:#fff;border-radius:8px;padding:6px 10px;margin:4px 0;max-width:80%;width:fit-content;word-wrap:break-word}
+.me{background:#dcf8c6;margin-right:0;margin-left:auto}.m b{font-size:12px;color:#075e54;display:block}
+form{display:flex;padding:6px;gap:6px;background:#f0f0f0}input{flex:1;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:20px}
+button{padding:8px 14px;border:0;border-radius:18px;background:#128c7e;color:#fff;font-size:15px}
+#users{background:#fff;padding:6px;display:flex;gap:6px;overflow:auto}#users button{background:#34b7f1;white-space:nowrap}
+#call{display:none;position:fixed;inset:0;background:#000d;color:#fff;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:20px}
+#login{align-items:center;justify-content:center;gap:10px}</style></head><body>
+<div id="login"><h2>اكتب اسمك</h2><input id="nm" maxlength="20"><button onclick="join()">دخول</button><p id="er" style="color:red"></p></div>
+<div id="app"><header><span id="me"></span><span id="cnt"></span></header><div id="users"></div><div id="msgs"></div>
+<form onsubmit="return sendMsg()"><input id="tx" placeholder="اكتب رسالة" autocomplete="off"><button>إرسال</button></form></div>
+<div id="call"><div id="cs"></div><div id="cb"></div><audio id="au" autoplay></audio></div>
+<script>
+let ws,me,ICE=[],pc,peer,ls,pend;const $=id=>document.getElementById(id);
+$('login').style.display='flex';$('nm').value=localStorage.nm||'';
+function conn(){ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>ws.send(JSON.stringify({t:'join',name:me}));
+ ws.onclose=()=>{if(me)setTimeout(conn,2000)};
+ ws.onmessage=async e=>{const m=JSON.parse(e.data);
+  if(m.t=='err'){me=null;$('er').textContent=m.msg;$('login').style.display='flex';$('app').style.display='none'}
+  else if(m.t=='hist'){ICE=m.ice;$('login').style.display='none';$('app').style.display='flex';$('me').textContent=me;$('msgs').innerHTML='';m.h.forEach(add)}
+  else if(m.t=='msg'){add(m.m);if(m.m.n!=me&&navigator.vibrate)navigator.vibrate(80)}
+  else if(m.t=='online'){$('cnt').textContent='متصل: '+m.u.length;$('users').innerHTML='';m.u.filter(u=>u!=me).forEach(u=>{const b=document.createElement('button');b.textContent='📞 '+u;b.onclick=()=>call(u);$('users').appendChild(b)})}
+  else if(m.t=='offer'){if(pc){tx({t:'hangup',to:m.from});return}pend=m;peer=m.from;ui(m.from+' بيتصل بيك','<button onclick="accept()">رد</button> <button onclick="end()">رفض</button>')}
+  else if(m.t=='answer'&&pc){await pc.setRemoteDescription(m.sdp);ui('متصل مع '+peer,'<button onclick="end()">إنهاء</button>')}
+  else if(m.t=='ice'&&pc&&m.c){try{await pc.addIceCandidate(m.c)}catch{}}
+  else if(m.t=='hangup'){cleanup()}}}
+function join(){me=$('nm').value.trim();if(!me)return;localStorage.nm=me;$('er').textContent='';conn()}
+function tx(o){ws.send(JSON.stringify(o))}
+function add(m){const d=document.createElement('div');d.className='m'+(m.n==me?' me':'');const b=document.createElement('b');b.textContent=m.n;const s=document.createElement('span');s.textContent=m.x;d.append(b,s);$('msgs').appendChild(d);$('msgs').scrollTop=1e9}
+function sendMsg(){const v=$('tx').value.trim();if(v)tx({t:'msg',x:v});$('tx').value='';return false}
+function ui(s,b){$('call').style.display='flex';$('cs').textContent=s;$('cb').innerHTML=b}
+function mk(){pc=new RTCPeerConnection({iceServers:ICE});pc.onicecandidate=e=>e.candidate&&tx({t:'ice',to:peer,c:e.candidate});
+ pc.ontrack=e=>$('au').srcObject=e.streams[0];pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))cleanup()};
+ ls.getTracks().forEach(t=>pc.addTrack(t,ls))}
+async function mic(){try{ls=await navigator.mediaDevices.getUserMedia({audio:true});return 1}catch{alert('لازم تسمح للميكروفون (والموقع لازم https)');return 0}}
+async function call(u){if(pc)return;if(!await mic())return;peer=u;mk();const o=await pc.createOffer();await pc.setLocalDescription(o);tx({t:'offer',to:u,sdp:pc.localDescription});ui('بيرن على '+u+'...','<button onclick="end()">إلغاء</button>')}
+async function accept(){if(!await mic())return end();mk();await pc.setRemoteDescription(pend.sdp);const a=await pc.createAnswer();await pc.setLocalDescription(a);tx({t:'answer',to:peer,sdp:pc.localDescription});ui('متصل مع '+peer,'<button onclick="end()">إنهاء</button>')}
+function end(){if(peer)tx({t:'hangup',to:peer});cleanup()}
+function cleanup(){if(pc)pc.close();pc=null;if(ls)ls.getTracks().forEach(t=>t.stop());ls=null;peer=null;pend=null;$('call').style.display='none'}
+</script></body></html>
